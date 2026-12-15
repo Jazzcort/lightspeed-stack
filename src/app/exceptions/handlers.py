@@ -2,7 +2,9 @@
 
 from fastapi import FastAPI
 
+from agui.errors import AGUIError
 from app.exceptions.mappings import (
+    agui_exception_handler,
     conversation_exception_handler,
     prompt_exception_handler,
 )
@@ -25,3 +27,4 @@ def register_application_exception_handlers(app: FastAPI) -> None:
         PromptError,
         prompt_exception_handler,
     )
+    app.add_exception_handler(AGUIError, agui_exception_handler)

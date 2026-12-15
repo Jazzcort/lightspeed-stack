@@ -2,11 +2,14 @@
 
 import json
 
+import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 
+from agui.errors import AGUIError, RunIdConflictError
 from app.exceptions.handlers import register_application_exception_handlers
 from app.exceptions.mappings import (
+    agui_exception_handler,
     conversation_exception_handler,
     prompt_exception_handler,
 )
@@ -15,6 +18,7 @@ from conversations.display_history.errors import (
     ConversationNotFoundError,
 )
 from models.api.responses.error import (
+    ConflictResponse,
     InternalServerErrorResponse,
     NotFoundResponse,
 )
@@ -23,6 +27,8 @@ from prompts.exceptions import PromptError, PromptNotFoundError
 from tests.unit.app.exceptions.helpers import (
     CONVERSATION_ID,
     PROMPT_ID,
+    RESPONSE_ID,
+    UnmappedAGUIError,
     UnmappedConversationHistoryError,
     UnmappedPromptError,
     http_request,
@@ -47,47 +53,60 @@ def test_register_application_exception_handlers() -> None:
         is conversation_exception_handler
     )
     assert app.exception_handlers[PromptError] is prompt_exception_handler
+    assert app.exception_handlers[AGUIError] is agui_exception_handler
 
 
-def test_handler_serializes_mapped_error_like_http_exception() -> None:
-    """Mapped errors become JSON with the same detail envelope as HTTPException."""
-    response = conversation_exception_handler(
-        http_request(),
-        ConversationNotFoundError(CONVERSATION_ID),
-    )
-    _assert_matches_http_exception(
-        response,
-        NotFoundResponse(resource="conversation", resource_id=CONVERSATION_ID),
-    )
+@pytest.mark.parametrize(
+    ("handler", "exc", "expected"),
+    [
+        (
+            conversation_exception_handler,
+            ConversationNotFoundError(CONVERSATION_ID),
+            NotFoundResponse(resource="conversation", resource_id=CONVERSATION_ID),
+        ),
+        (
+            agui_exception_handler,
+            RunIdConflictError(RESPONSE_ID),
+            ConflictResponse.run_id(RESPONSE_ID),
+        ),
+        (
+            prompt_exception_handler,
+            PromptNotFoundError(PROMPT_ID),
+            NotFoundResponse(resource="prompt", resource_id=PROMPT_ID),
+        ),
+    ],
+    ids=["conversation", "agui", "prompt"],
+)
+def test_handler_serializes_mapped_error_like_http_exception(
+    handler, exc, expected
+) -> None:
+    """Each domain handler is wired to its mapping table and serializes like HTTPException."""
+    _assert_matches_http_exception(handler(http_request("POST"), exc), expected)
 
 
-def test_unmapped_error_is_sanitized() -> None:
+@pytest.mark.parametrize(
+    ("handler", "exc"),
+    [
+        (
+            conversation_exception_handler,
+            UnmappedConversationHistoryError(),
+        ),
+        (
+            agui_exception_handler,
+            UnmappedAGUIError(),
+        ),
+        (
+            prompt_exception_handler,
+            UnmappedPromptError(),
+        ),
+    ],
+    ids=["conversation", "agui", "prompt"],
+)
+def test_unmapped_error_is_sanitized(handler, exc) -> None:
     """Unmapped domain errors return a generic 500 without internal details."""
-    response = conversation_exception_handler(
-        http_request(),
-        UnmappedConversationHistoryError(),
-    )
-    assert b"secret-internal-detail" not in response.body
-    _assert_matches_http_exception(response, InternalServerErrorResponse.generic())
-
-
-def test_prompt_handler_serializes_mapped_error_like_http_exception() -> None:
-    """Mapped prompt errors become JSON with the same detail envelope as HTTPException."""
-    response = prompt_exception_handler(
-        http_request(),
-        PromptNotFoundError(PROMPT_ID),
-    )
-    _assert_matches_http_exception(
-        response,
-        NotFoundResponse(resource="prompt", resource_id=PROMPT_ID),
-    )
-
-
-def test_unmapped_prompt_error_is_sanitized() -> None:
-    """Unmapped prompt domain errors return a generic 500 without internal details."""
-    response = prompt_exception_handler(
-        http_request(),
-        UnmappedPromptError(),
+    response = handler(
+        http_request("POST"),
+        exc,
     )
     assert b"secret-internal-detail" not in response.body
     _assert_matches_http_exception(response, InternalServerErrorResponse.generic())
