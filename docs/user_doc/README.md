@@ -14,6 +14,8 @@ Stack.
 - [Agent skills](skills_guide.md), [safety shields](shields_guide.md), and
   [conversation compaction](conversation_compaction.md) - agent behavior and
   safety features.
+- [AG-UI widget system](agui_guide.md) - the `/v1/agui` endpoint, client
+  integration, and MCP tools that drive UI widgets.
 - [Splunk](splunk.md), [OpenTelemetry](opentelemetry.md), [Sentry](sentry.md),
   and [user data collection](user_data_collection.md) - observability and data
   export features.
